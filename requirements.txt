@@ -5,3 +5,5 @@ pydantic>=2.7
 pydantic-settings>=2.3
 python-dotenv>=1.0
 pytest>=8.0
+mcp>=2.3,<3
+openai>=3.65,<4
