@@ -39,6 +39,11 @@ class Student:
     visits: tuple[date, ...] = field(default_factory=tuple)
     debt: Decimal = Decimal("0")
     is_frozen: bool = False
+    first_name: str = ""  # для обращения в тексте родителю; пусто, если CRM не знает
+
+    @property
+    def call_name(self) -> str:
+        return self.first_name or (self.name.split()[0] if self.name else "")
 
 
 @dataclass(frozen=True)

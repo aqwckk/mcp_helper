@@ -11,9 +11,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    # LLM: любой OpenAI-совместимый провайдер (DeepSeek, Qwen, локальная модель через vLLM или Ollama)
-    llm_base_url: str = "https://api.deepseek.com"
-    llm_model: str = "deepseek-chat"
+    # LLM: любой OpenAI-совместимый провайдер (Cloud.ru Foundation Models, vLLM, Ollama)
+    llm_provider: str = "openai_compatible"
+    llm_base_url: str = "https://foundation-models.api.cloud.ru/v1"
+    llm_model: str = "Qwen/Qwen3.6-35B-A3B"
     llm_api_key: SecretStr = SecretStr("")
     llm_timeout_seconds: float = 60.0
     llm_max_steps: int = 8
@@ -27,7 +28,8 @@ class Settings(BaseSettings):
     crm_adapter: str = "demo"
     demo_data_path: str = "data/demo_school.json"
     siyanie_api_url: str = "http://127.0.0.1:8001"
-    siyanie_internal_key: SecretStr = SecretStr("")
+    siyanie_agent_key: SecretStr = SecretStr("")
+    crm_timeout_seconds: float = 20.0
 
     # Профиль школы для чеков (54-ФЗ). Значения по умолчанию: УСН доходы, без НДС, услуга, полная предоплата.
     school_name: str = "Сияние"
