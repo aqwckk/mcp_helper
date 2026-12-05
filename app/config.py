@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     llm_api_key: SecretStr = SecretStr("")
     llm_timeout_seconds: float = 60.0
     llm_max_steps: int = 8
+    llm_max_tokens: int = 2000
+    # Qwen3 и похожие модели: режим рассуждений тратит лимит токенов и замедляет вызовы инструментов
+    llm_thinking: bool = False
 
     # MCP ЮKassa
     yookassa_mcp_url: str = "https://mcp.yookassa.ru/hackathon"

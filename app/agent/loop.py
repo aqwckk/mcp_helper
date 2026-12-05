@@ -14,7 +14,8 @@ from typing import Optional
 
 from app.agent import prompts, refs
 from app.agent.llm import LLM, LLMError, ToolCall
-from app.agent.tools import TOOL_SPECS, Toolbox
+from app.agent.tools import PROPOSAL_TOOLS, TOOL_SPECS, Toolbox
+from app.risk.signals import rank
 from app.store import Store
 
 MAX_TOOL_RESULT_CHARS = 12000
@@ -71,6 +72,7 @@ class Agent:
         messages: list[dict] = [{"role": "system", "content": system}, *(history or []),
                                 {"role": "user", "content": request}]
         result = AgentResult(text="", rendered="")
+        failed: set[tuple[str, str]] = set()
         self.toolbox.proposals_made = 0
         self.toolbox.created_drafts = []
         self.store.audit(actor, "agent_request", {"request": request[:500]})
@@ -80,7 +82,7 @@ class Agent:
                 last = step == self.max_steps
                 if last:
                     messages.append({"role": "user", "content": "Шаги закончились. Подведи итог тем, что уже известно."})
-                reply = await self.llm.complete(messages, [] if last else TOOL_SPECS)
+                reply = await self.llm.complete(messages, [] if last else self._available_tools())
                 result.llm_calls += 1
                 for key in ("prompt", "completion"):
                     result.usage[key] += reply.usage.get(key, 0) or 0
@@ -90,10 +92,15 @@ class Agent:
                 messages.append(_assistant_message(reply.content, reply.tool_calls))
                 for call in reply.tool_calls:
                     started = time.monotonic()
+                    signature = (call.name, json.dumps(call.arguments, sort_keys=True, ensure_ascii=False))
                     if call.parse_error:
                         output = {"error": call.parse_error, "hint": "Передай аргументы корректным JSON-объектом."}
+                    elif signature in failed:
+                        output = {"error": "Этот вызов уже вернул ошибку.", "hint": "Не повторяй его. Измени аргументы или переходи к ответу."}
                     else:
                         output = await self.toolbox.call(call.name, call.arguments)
+                    if "error" in output:
+                        failed.add(signature)
                     seconds = round(time.monotonic() - started, 2)
                     result.steps.append(Step(call.name, call.arguments, output, seconds))
                     self.store.audit("agent", "tool_call", {
@@ -115,5 +122,23 @@ class Agent:
         })
         return result
 
+    def _available_tools(self) -> list[dict]:
+        if self.toolbox.proposals_left > 0:
+            return TOOL_SPECS
+        return [spec for spec in TOOL_SPECS if spec["function"]["name"] not in PROPOSAL_TOOLS]
+
     async def morning_scan(self) -> AgentResult:
-        return await self.run(prompts.MORNING_SCAN, actor="scheduler")
+        result = await self.run(prompts.MORNING_SCAN, actor="scheduler")
+        # Факты сводки считает код: модель может ошибиться в счете
+        students = await self.toolbox.crm.list_students()
+        at_risk = rank(students, self.toolbox.crm.today())
+        names = {s.id: s.name for s in students}
+        drafts = [self.store.get_draft(d) for d in result.drafts]
+        lines = [f"В зоне риска {len(at_risk)} из {len(students)} учеников. Новых черновиков: {len(drafts)}."]
+        for draft in drafts:
+            lines.append(f"- {names.get(draft['subject_ref'], draft['subject_ref'])}: {draft['title']}, "
+                         f"{draft['total_amount']} руб.")
+        header = "\n".join(lines)
+        result.text = f"{header}\n\n{result.text}".strip()
+        result.rendered = f"{header}\n\n{result.rendered}".strip()
+        return result

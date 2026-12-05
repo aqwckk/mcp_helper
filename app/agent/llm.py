@@ -52,13 +52,16 @@ def _parse_arguments(raw: str) -> tuple[dict, Optional[str]]:
 
 
 class OpenAICompatibleLLM:
-    def __init__(self, *, base_url: str, api_key: str, model: str, timeout: float, max_tokens: int = 1500) -> None:
+    def __init__(self, *, base_url: str, api_key: str, model: str, timeout: float, max_tokens: int = 2000,
+                 thinking: bool = False) -> None:
         if not api_key:
             raise LLMError("Не задан LLM_API_KEY")
         from openai import AsyncOpenAI
 
         self.model = model
         self.max_tokens = max_tokens
+        # chat_template_kwargs понимают vLLM и совместимые хостинги Qwen; остальные поле игнорируют
+        self.extra_body = None if thinking else {"chat_template_kwargs": {"enable_thinking": False}}
         self._client = AsyncOpenAI(base_url=base_url, api_key=api_key, timeout=timeout, max_retries=1)
 
     async def complete(self, messages: list[dict], tools: list[dict]) -> LLMReply:
@@ -69,6 +72,7 @@ class OpenAICompatibleLLM:
                 tools=tools or None,
                 temperature=0.2,
                 max_tokens=self.max_tokens,
+                extra_body=self.extra_body,
             )
         except Exception as exc:  # сеть, лимиты, 5xx провайдера
             raise LLMError(f"{type(exc).__name__}: {str(exc)[:200]}") from exc
@@ -95,4 +99,6 @@ def build_llm(settings: Any) -> LLM:
         api_key=settings.llm_api_key.get_secret_value(),
         model=settings.llm_model,
         timeout=settings.llm_timeout_seconds,
+        max_tokens=settings.llm_max_tokens,
+        thinking=settings.llm_thinking,
     )

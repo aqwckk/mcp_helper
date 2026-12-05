@@ -123,3 +123,22 @@ def test_step_limit_forces_final_answer_without_tools(toolbox, store):
     result = run(agent.run("цены"))
     assert result.text == "Итог"
     assert llm.seen[-1][1] == []
+
+
+def test_repeated_failing_call_is_not_executed_again(toolbox, store):
+    bad = {"student_ref": "C-999"}
+    agent, llm = make_agent(toolbox, store, [
+        LLMReply("", [call("get_student", bad)]),
+        LLMReply("", [call("get_student", bad, cid="c2")]),
+        LLMReply("Не нашел"),
+    ])
+    result = run(agent.run("кто такой C-999"))
+    assert result.steps[1].result["error"] == "Этот вызов уже вернул ошибку."
+
+
+def test_proposal_tools_hidden_when_limit_reached(toolbox, store):
+    toolbox_limit = MAX_PROPOSALS_PER_RUN
+    agent, llm = make_agent(toolbox, store, [LLMReply("ok")])
+    agent.toolbox.proposals_made = toolbox_limit
+    names = {spec["function"]["name"] for spec in agent._available_tools()}
+    assert "propose_renewal" not in names and "list_at_risk" in names

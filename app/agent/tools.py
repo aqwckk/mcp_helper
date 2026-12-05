@@ -22,7 +22,8 @@ from app.policy import Policy, PolicyError
 from app.risk.signals import RiskAssessment, assess, rank
 from app.store import Store
 
-MAX_PROPOSALS_PER_RUN = 8
+MAX_PROPOSALS_PER_RUN = 15
+PROPOSAL_TOOLS = frozenset({"propose_renewal", "propose_collection"})
 
 
 class ToolError(ValueError):
@@ -178,6 +179,10 @@ class Toolbox:
     @property
     def names(self) -> list[str]:
         return list(self._handlers)
+
+    @property
+    def proposals_left(self) -> int:
+        return max(MAX_PROPOSALS_PER_RUN - self.proposals_made, 0)
 
     async def call(self, name: str, args: dict) -> dict:
         handler = self._handlers.get(name)
@@ -356,7 +361,8 @@ class Toolbox:
         self.proposals_made += 1
         self.created_drafts.append(draft["id"])
         return {"draft_id": draft["id"], "status": draft["status"], "title": draft["title"],
-                "amount_rub": str(draft["total_amount"]), "note": "Черновик ждет решения владельца."}
+                "amount_rub": str(draft["total_amount"]), "note": "Черновик ждет решения владельца.",
+                "proposals_left": self.proposals_left}
 
     async def propose_collection(self, args: dict) -> dict:
         self._count_proposal()
@@ -388,7 +394,7 @@ class Toolbox:
         return {"draft_id": draft["id"], "status": draft["status"], "title": draft["title"],
                 "families": len(lines), "total_rub": str(draft["total_amount"]),
                 "skipped_without_contacts": draft["payload"].get("skipped_without_contacts", 0),
-                "note": "Черновик ждет решения владельца."}
+                "note": "Черновик ждет решения владельца.", "proposals_left": self.proposals_left}
 
 
 def _fn(name: str, description: str, properties: dict, required: tuple[str, ...] = ()) -> dict:
@@ -428,7 +434,7 @@ TOOL_SPECS: list[dict] = [
             "price_item_id": {"type": "string", "description": "price_item_id из get_price_list. Обычно текущий тариф ученика."},
             "discount_percent": {"type": "integer", "description": "Скидка в процентах, целое, не выше лимита владельца."},
             "reason": {"type": "string", "description": "Для владельца: 1-2 предложения с фактами, почему предлагаешь."},
-            "message": {"type": "string", "description": "Текст родителю, 2-4 предложения, на Вы, без ссылок. {имя} заменится на имя ребенка."},
+            "message": {"type": "string", "description": "Текст родителю, 2-4 предложения, на Вы, без ссылок и без имени ребенка."},
         },
         ("student_ref", "price_item_id", "discount_percent", "reason", "message"),
     ),
