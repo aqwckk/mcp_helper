@@ -22,9 +22,10 @@ logging.basicConfig(level=logging.INFO)
 async def lifespan(app: FastAPI):
     settings = get_settings()
     runtime = build_runtime(settings)
-    saved = runtime.store.get_state("agent_enabled")
-    if saved is not None:
-        runtime.policy.enabled = bool(saved) and settings.agent_enabled
+    # Агент работает, только если владелец подключил его в CRM и не поставил на паузу
+    connected = bool(runtime.store.get_state("connected", False))
+    saved = runtime.store.get_state("agent_enabled", True)
+    runtime.policy.enabled = connected and bool(saved) and settings.agent_enabled
     jobs = Jobs(runtime, watch_interval=settings.watch_interval_seconds)
     app.state.settings, app.state.runtime, app.state.jobs = settings, runtime, jobs
     if settings.scheduler_enabled:

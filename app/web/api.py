@@ -12,14 +12,28 @@ from collections import defaultdict, deque
 from decimal import Decimal
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request
+import asyncio
+import hmac
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.payments.mcp_client import MCPToolError
 from app.policy import PolicyError
 from app.risk.signals import rank
 
-router = APIRouter(prefix="/api")
+
+
+def require_ui_key(request: Request) -> None:
+    expected = request.app.state.settings.ui_key.get_secret_value()
+    if not expected:
+        return
+    given = request.headers.get("x-agent-ui-key", "")
+    if not hmac.compare_digest(given.encode(), expected.encode()):
+        raise HTTPException(401, "Нет доступа")
+
+
+router = APIRouter(prefix="/api", dependencies=[Depends(require_ui_key)])
 
 
 class RateLimiter:
@@ -109,6 +123,7 @@ async def state(request: Request) -> dict:
         "school": rt.settings.school_name,
         "today": rt.crm.today().isoformat(),
         "agent_enabled": rt.policy.enabled,
+        "connected": bool(rt.store.get_state("connected", False)),
         "mcp_connected": rt.mcp is not None,
         "limits": {
             "discount_cap_percent": rt.policy.limits.discount_cap_percent,
@@ -247,7 +262,86 @@ class Toggle(BaseModel):
 @router.post("/agent")
 async def toggle(body: Toggle, request: Request) -> dict:
     rt = _rt(request)
+    if body.enabled and not rt.store.get_state("connected", False):
+        raise HTTPException(409, "Сначала подключите помощника.")
     rt.policy.enabled = body.enabled
     rt.store.set_state("agent_enabled", body.enabled)
     rt.store.audit("owner", "agent_enabled" if body.enabled else "agent_stopped", {})
     return {"agent_enabled": rt.policy.enabled}
+
+
+TAX_SYSTEMS = {1: "ОСН", 2: "УСН доходы", 3: "УСН доходы минус расходы", 4: "ЕНВД", 5: "ЕСХН", 6: "Патент"}
+REQUIRED_TOOLS = {"create_payment", "create_invoice", "get_payment", "get_invoice", "get_payments", "get_receipts"}
+
+
+@router.get("/status")
+async def status(request: Request) -> dict:
+    rt = _rt(request)
+    return {
+        "connected": bool(rt.store.get_state("connected", False)),
+        "agent_enabled": rt.policy.enabled,
+        "connected_at": rt.store.get_state("connected_at"),
+        "school": rt.settings.school_name,
+    }
+
+
+@router.post("/connect")
+async def connect(request: Request) -> dict:
+    """Подключение из CRM: проверить доступы и включить помощника."""
+    limiter.check(_ip(request), "connect", 20)
+    rt = _rt(request)
+    checks = []
+
+    try:
+        students = await rt.crm.list_students()
+        groups = await rt.crm.list_groups()
+        prices = await rt.crm.price_list()
+        checks.append({"name": "Данные CRM", "ok": True,
+                       "detail": f"учеников {len(students)}, групп {len(groups)}, тарифов {len(prices)}"})
+    except Exception as exc:
+        checks.append({"name": "Данные CRM", "ok": False, "detail": f"нет доступа: {str(exc)[:120]}"})
+
+    if rt.mcp is None:
+        checks.append({"name": "ЮKassa", "ok": False, "detail": "не задан токен MCP"})
+    else:
+        try:
+            tools = {t["name"] for t in await rt.mcp.list_tools()}
+            missing = REQUIRED_TOOLS - tools
+            checks.append({"name": "ЮKassa", "ok": not missing,
+                           "detail": "платежи, счета и чеки доступны" if not missing
+                           else f"нет инструментов: {', '.join(sorted(missing))}"})
+        except Exception as exc:
+            checks.append({"name": "ЮKassa", "ok": False, "detail": f"нет подключения: {str(exc)[:120]}"})
+
+    profile = rt.policy.profile
+    checks.append({"name": "Чеки 54-ФЗ", "ok": True,
+                   "detail": f"{TAX_SYSTEMS.get(profile.tax_system_code, profile.tax_system_code)}, "
+                             f"{'без НДС' if profile.vat_code == 1 else f'НДС код {profile.vat_code}'}, услуга"})
+    checks.append({"name": "Правила", "ok": True,
+                   "detail": f"скидка до {rt.policy.limits.discount_cap_percent}%, "
+                             f"одна операция до {rt.policy.limits.max_single_amount:.0f} руб., "
+                             "каждая ссылка только после вашего подтверждения"})
+
+    ok = all(c["ok"] for c in checks)
+    if ok:
+        first_time = not rt.store.get_state("connected", False)
+        rt.store.set_state("connected", True)
+        rt.store.set_state("agent_enabled", True)
+        rt.store.set_state("connected_at", time.strftime("%Y-%m-%dT%H:%M:%S%z"))
+        rt.policy.enabled = rt.settings.agent_enabled
+        rt.store.audit("owner", "connected", {})
+        jobs = _jobs(request)
+        rt.store.set_state("scan_date", rt.crm.today().isoformat())  # чтобы расписание не повторило обход сегодня
+        if first_time and not jobs.agent_lock.locked():
+            # первый обход сразу, чтобы владелец увидел предложения
+            asyncio.create_task(jobs.morning_scan(actor="owner"))
+    return {"ok": ok, "checks": checks}
+
+
+@router.post("/disconnect")
+async def disconnect(request: Request) -> dict:
+    rt = _rt(request)
+    rt.store.set_state("connected", False)
+    rt.policy.enabled = False
+    rt.store.audit("owner", "disconnected", {})
+    return {"connected": False}

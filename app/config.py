@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     # Публичное демо: ограничение запросов к LLM с одного IP
     demo_llm_requests_per_hour: int = 30
     demo_approvals_per_hour: int = 30
+    # Ключ, с которым CRM ходит в API агента (заголовок X-Agent-UI-Key). Пусто: API открыт (локальная разработка)
+    ui_key: SecretStr = SecretStr("")
 
     # Фоновые задачи
     scheduler_enabled: bool = True
