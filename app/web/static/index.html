@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Цифровой админ</title>
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">ЦА</div>
+    <div>
+      <h1>Цифровой админ <span id="school" class="muted"></span></h1>
+      <p class="sub">ИИ-агент удержания учеников и оплат на MCP ЮKassa</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="badge test">Тестовый магазин ЮKassa · синтетические данные</span>
+    <button id="toggle" class="pill"></button>
+  </div>
+</header>
+
+<section class="metrics" id="metrics"></section>
+
+<section class="toolbar">
+  <button class="btn primary" data-action="scan">Утренний обход сейчас</button>
+  <button class="btn" data-action="watch">Проверить оплаты</button>
+  <button class="btn" data-action="reconcile">Ночная сверка</button>
+  <span id="toolbar-status" class="muted"></span>
+</section>
+
+<main class="grid">
+  <div class="col">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Входящие</h2>
+        <span class="muted" id="inbox-note">Агент предлагает, вы решаете. Сумму считает код по прайсу школы.</span>
+      </div>
+      <div id="inbox"></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Ссылки и счета</h2><span class="muted">Статус только из ЮKassa</span></div>
+      <div class="table-wrap"><table id="payments"></table></div>
+    </section>
+
+    <section class="panel" id="scan-panel" hidden>
+      <div class="panel-head"><h2>Последний обход</h2><span class="muted" id="scan-meta"></span></div>
+      <div id="scan-text" class="prose"></div>
+    </section>
+  </div>
+
+  <div class="col side">
+    <section class="panel chat">
+      <div class="panel-head"><h2>Чат с агентом</h2></div>
+      <div id="chat-log" class="chat-log">
+        <div class="msg agent">Я вижу CRM школы и платежи в ЮKassa. Спросите про деньги, учеников или дайте поручение.</div>
+      </div>
+      <div class="chips" id="chips">
+        <button class="chip">Кто из учеников может уйти и почему?</button>
+        <button class="chip">Сколько оплат прошло за неделю?</button>
+        <button class="chip">Собери с группы «Воздушная гимнастика, 4-6 лет» по 3000 на костюмы до 20 декабря</button>
+        <button class="chip">Какие ссылки еще не оплачены?</button>
+      </div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" maxlength="1000" placeholder="Например: подготовь продление со скидкой 5% для тех, кто перестал ходить" autocomplete="off">
+        <button class="btn primary" type="submit">Отправить</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Журнал действий</h2><span class="muted">Что сделал агент, код и владелец</span></div>
+      <ul id="journal" class="journal"></ul>
+    </section>
+  </div>
+</main>
+
+<footer class="foot muted">
+  Модель предлагает, код проверяет суммы и получателей, владелец подтверждает, оплату подтверждает только ЮKassa.
+</footer>
+
+<div id="toast" class="toast" hidden></div>
+<script src="static/app.js"></script>
+</body>
+</html>

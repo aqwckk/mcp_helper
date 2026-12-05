@@ -316,11 +316,92 @@ class Policy:
         )
         return {"operation_id": operation["id"], "status": status, "applied": True, "receipt": receipt_status}
 
+    # ------------------------------------------------- правка владельцем
+    async def update_renewal(self, draft_id: str, *, discount_percent: int, message: str, actor: str = "owner") -> dict:
+        """Владелец меняет скидку или текст до подтверждения. Сумму по-прежнему считает код."""
+        draft = self.store.get_draft(draft_id)
+        if draft is None or draft["status"] != "proposed" or draft["kind"] != "renewal":
+            raise PolicyError("Менять можно только предложенное продление.")
+        if not 0 <= discount_percent <= self.limits.discount_cap_percent:
+            raise PolicyError(f"Скидка вне лимита: от 0 до {self.limits.discount_cap_percent}%.")
+        message = (message or "").strip()
+        if not 10 <= len(message) <= 1000 or "://" in message or "www." in message.lower():
+            raise PolicyError("Текст родителю: от 10 до 1000 символов, без ссылок.")
+        payload = dict(draft["payload"])
+        item = await self._price_item(payload["price_item_id"])
+        amount = apply_discount(item.price, discount_percent)
+        self._check_single(amount)
+        payload["discount_percent"] = discount_percent
+        payload["base_price"] = str(item.price)
+        payload["lines"] = [{**line, "amount": str(amount)} for line in payload["lines"]]
+        if not self.store.update_proposed_draft(draft_id, payload=payload, total_amount=amount, message=message):
+            raise PolicyError("Черновик уже обработан.")
+        self.store.audit(actor, "draft_edited", {"draft_id": draft_id, "discount_percent": discount_percent,
+                                                 "total": str(amount)})
+        return self.store.get_draft(draft_id)
+
+    # ------------------------------------------------ после выставления
+    async def send_reminder(self, operation: dict) -> bool:
+        """Одно напоминание родителю о неоплаченной ссылке. Текст фиксированный, ссылка та же."""
+        if operation.get("reminded_at") or not operation.get("confirmation_url"):
+            return False
+        draft = self.store.get_draft(operation["draft_id"])
+        text = (
+            "Здравствуйте! Напоминаем, что ссылка на оплату еще действует. "
+            "Если появились вопросы или нужен другой вариант, напишите администратору школы."
+        )
+        delivered = await self.crm.notify_parent(
+            operation["subject_ref"], f"Напоминание: {draft['title']}"[:120], text, operation["confirmation_url"]
+        )
+        self.store.update_operation(operation["id"], reminded_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        self.store.audit("system", "reminder_sent", {"operation_id": operation["id"], "delivered": delivered})
+        return delivered
+
+    async def propose_alternative(self, operation: dict) -> Optional[dict]:
+        """Платеж за продление отменен: предложить владельцу вариант дешевле (или тот же, если дешевле нет)."""
+        if operation.get("followup_draft_id") or operation["kind"] != "payment":
+            return None
+        draft = self.store.get_draft(operation["draft_id"])
+        if draft is None or draft["kind"] != "renewal":
+            self.store.update_operation(operation["id"], followup_draft_id="-")
+            return None
+        items = await self.crm.price_list()
+        current = next((i for i in items if i.id == draft["payload"]["price_item_id"]), None)
+        cheaper = sorted(
+            (i for i in items if current and i.category == current.category and i.price < current.price),
+            key=lambda i: i.price,
+            reverse=True,
+        )
+        item = cheaper[0] if cheaper else current
+        if item is None:
+            self.store.update_operation(operation["id"], followup_draft_id="-")
+            return None
+        reason = (
+            f"Ссылку на «{draft['payload'].get('price_item_name', draft['title'])}» не оплатили, платеж отменен. "
+            + (f"Предлагаю вариант дешевле: {item.name} за {item.price} руб." if cheaper else "Дешевле тарифа нет, предлагаю повторить.")
+        )
+        message = (
+            "Здравствуйте! Подобрали для вашего ребенка "
+            + ("более доступный вариант абонемента" if cheaper else "новую ссылку на продление абонемента")
+            + f": {item.name}. Оплатить можно по ссылке ниже."
+        )
+        try:
+            new = await self.propose_renewal(
+                student_id=operation["subject_ref"], price_item_id=item.id, discount_percent=0,
+                reason=reason, message=message,
+            )
+        except PolicyError as exc:
+            self.store.update_operation(operation["id"], followup_draft_id="-", last_error=str(exc)[:500])
+            return None
+        self.store.update_operation(operation["id"], followup_draft_id=new["id"])
+        self.store.audit("system", "alternative_proposed", {"operation_id": operation["id"], "draft_id": new["id"]})
+        return new
+
     # ------------------------------------------------------------ проверки
     async def _student(self, student_id: str) -> Student:
         student = await self.crm.get_student(student_id)
         if student is None:
-            raise PolicyError(f"Ученик {student_id} не найден. Бери id только из list_at_risk или find_students.")
+            raise PolicyError("Ученик не найден. Бери ссылку только из list_at_risk или list_groups.")
         return student
 
     async def _price_item(self, price_item_id: str):

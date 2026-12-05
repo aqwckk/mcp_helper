@@ -31,6 +31,11 @@ class LLMReply:
     usage: dict = field(default_factory=dict)
 
 
+def tidy(text: str) -> str:
+    """Типографика школы: без длинного тире и буквы ё."""
+    return (text or "").replace(" — ", ", ").replace("—", "-").replace("ё", "е").replace("Ё", "Е").strip()
+
+
 class LLMError(RuntimeError):
     """Модель недоступна или вернула ответ, который нельзя разобрать."""
 
@@ -86,7 +91,7 @@ class OpenAICompatibleLLM:
         usage = {}
         if response.usage:
             usage = {"prompt": response.usage.prompt_tokens, "completion": response.usage.completion_tokens}
-        content = THINK_BLOCK.sub("", message.content or "").strip()
+        content = tidy(THINK_BLOCK.sub("", message.content or ""))
         return LLMReply(content=content, tool_calls=calls, usage=usage)
 
 

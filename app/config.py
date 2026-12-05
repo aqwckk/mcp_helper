@@ -53,6 +53,11 @@ class Settings(BaseSettings):
 
     # Публичное демо: ограничение запросов к LLM с одного IP
     demo_llm_requests_per_hour: int = 30
+    demo_approvals_per_hour: int = 30
+
+    # Фоновые задачи
+    scheduler_enabled: bool = True
+    watch_interval_seconds: float = 120.0
 
 
 @lru_cache

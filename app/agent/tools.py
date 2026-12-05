@@ -14,6 +14,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Awaitable, Callable, Optional
 
+from app.agent.llm import tidy
 from app.agent.refs import from_ref, to_ref
 from app.crm.base import CRMAdapter, CRMError, Student
 from app.payments.mcp_client import MCPToolError, YooKassaMCP
@@ -149,7 +150,7 @@ def _parent_message(args: dict, student: Student) -> str:
     lowered = text.lower()
     if "http" in lowered or "www." in lowered or "://" in lowered:
         raise ToolError("В тексте родителю не должно быть ссылок.", "Ссылку на оплату код добавит сам.")
-    return text.replace("{имя}", student.call_name)
+    return tidy(text.replace("{имя}", student.call_name))
 
 
 # ------------------------------------------------------------------ набор
@@ -385,7 +386,7 @@ class Toolbox:
             purpose=_str(args, "purpose", max_len=100),
             due_date=due,
             reason=_str(args, "reason", max_len=500),
-            message=_str(args, "message", max_len=700),
+            message=tidy(_str(args, "message", max_len=700)),
             exclude_student_ids=exclude,
         )
         self.proposals_made += 1

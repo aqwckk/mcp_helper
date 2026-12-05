@@ -56,6 +56,11 @@ CREATE TABLE IF NOT EXISTS operations (
     UNIQUE(draft_id, line_ref)
 );
 
+CREATE TABLE IF NOT EXISTS state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS audit (
     id     INTEGER PRIMARY KEY AUTOINCREMENT,
     ts     TEXT NOT NULL,
@@ -97,6 +102,23 @@ class Store:
             self._memory_conn.row_factory = sqlite3.Row
         with self.connect() as conn:
             conn.executescript(SCHEMA)
+            columns = {r["name"] for r in conn.execute("PRAGMA table_info(operations)").fetchall()}
+            for column in ("reminded_at", "followup_draft_id"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE operations ADD COLUMN {column} TEXT")
+
+    # -------------------------------------------------------------- состояние
+    def get_state(self, key: str, default: Any = None) -> Any:
+        with self.connect() as conn:
+            row = conn.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
+        return json.loads(row["value"]) if row else default
+
+    def set_state(self, key: str, value: Any) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "INSERT INTO state(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (key, dumps(value)),
+            )
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -225,7 +247,8 @@ class Store:
         return dict(row) if row else None
 
     def update_operation(self, operation_id: str, **fields: Any) -> None:
-        allowed = {"status", "crm_applied", "receipt_status", "last_error", "confirmation_url"}
+        allowed = {"status", "crm_applied", "receipt_status", "last_error", "confirmation_url", "reminded_at",
+                   "followup_draft_id"}
         unknown = set(fields) - allowed
         if unknown:
             raise ValueError(f"Нельзя менять поля операции: {sorted(unknown)}")
@@ -245,6 +268,32 @@ class Store:
         query += " ORDER BY created_at"
         with self.connect() as conn:
             return [dict(r) for r in conn.execute(query, params).fetchall()]
+
+    def get_operation(self, operation_id: str) -> Optional[dict]:
+        with self.connect() as conn:
+            row = conn.execute("SELECT * FROM operations WHERE id = ?", (operation_id,)).fetchone()
+        return dict(row) if row else None
+
+    def operations_to_watch(self) -> list[dict]:
+        """Операции, по которым планировщику еще есть что делать."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """SELECT * FROM operations
+                   WHERE status IN ('pending', 'waiting_for_capture')
+                      OR (status = 'succeeded' AND crm_applied = 0)
+                      OR (status = 'canceled' AND followup_draft_id IS NULL AND kind = 'payment')
+                   ORDER BY created_at"""
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def update_proposed_draft(self, draft_id: str, *, payload: dict, total_amount: Decimal, message: str) -> bool:
+        """Правка владельцем до подтверждения. Только для черновика в статусе proposed."""
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE drafts SET payload = ?, total_amount = ?, message = ? WHERE id = ? AND status = 'proposed'",
+                (dumps(payload), str(total_amount), message, draft_id),
+            )
+        return cur.rowcount == 1
 
     def amount_created_since(self, since_iso: str) -> Decimal:
         """Сколько денег агент выставил с указанного момента. Для дневного лимита."""
