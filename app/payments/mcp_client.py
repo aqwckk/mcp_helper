@@ -4,7 +4,7 @@
 - токен передается только в заголовке Authorization и никогда не попадает в модель;
 - у MCP-сервера нет идемпотентности: при таймауте создающего запроса клиент
   не повторяет его вслепую, а сообщает, что исход неизвестен (OutcomeUnknown).
-  Вызывающий код проверяет по get_payments_list, создалась ли операция;
+  Вызывающий код проверяет по get_payments, создалась ли операция;
 - ошибки инструментов превращаются в короткие подсказки, которые модель
   может использовать, чтобы исправить запрос.
 """
@@ -58,7 +58,7 @@ def hint_for(message: str) -> str:
 
 
 def _parse_result(result: Any) -> Any:
-    structured = getattr(result, "structuredContent", None)
+    structured = getattr(result, "structured_content", None) or getattr(result, "structuredContent", None)
     if structured:
         return structured
     texts = [c.text for c in getattr(result, "content", []) or [] if getattr(c, "type", "") == "text"]
@@ -82,23 +82,22 @@ class StreamableHTTPTransport:
         self.timeout = timeout
 
     async def _with_session(self, fn):
+        import httpx2
         from mcp import ClientSession
-        from mcp.client.streamable_http import streamablehttp_client
+        from mcp.client.streamable_http import streamable_http_client
 
-        async with streamablehttp_client(self.url, headers=self._headers, timeout=self.timeout) as (
-            read,
-            write,
-            _,
-        ):
-            async with ClientSession(read, write) as session:
-                await session.initialize()
-                return await fn(session)
+        timeout = httpx2.Timeout(self.timeout, read=max(self.timeout, 60.0))
+        async with httpx2.AsyncClient(headers=self._headers, timeout=timeout) as http:
+            async with streamable_http_client(self.url, http_client=http) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    return await fn(session)
 
     async def list_tools(self) -> list[dict]:
         async def run(session):
             tools = await session.list_tools()
             return [
-                {"name": t.name, "description": t.description, "input_schema": t.inputSchema}
+                {"name": t.name, "description": t.description, "input_schema": t.input_schema}
                 for t in tools.tools
             ]
 
@@ -107,13 +106,16 @@ class StreamableHTTPTransport:
     async def call(self, tool: str, arguments: dict) -> Any:
         async def run(session):
             result = await session.call_tool(tool, arguments)
-            data = _parse_result(result)
-            if getattr(result, "isError", False):
-                message = data.get("text") if isinstance(data, dict) else str(data)
-                raise MCPToolError(tool, message or "ошибка инструмента", hint_for(message or ""))
-            return data
+            is_error = bool(getattr(result, "is_error", False) or getattr(result, "isError", False))
+            return is_error, _parse_result(result)
 
-        return await self._with_session(run)
+        # Ошибку поднимаем вне сессии SDK, иначе она приходит обернутой в ExceptionGroup
+        is_error, data = await self._with_session(run)
+        if is_error:
+            message = data.get("text") if isinstance(data, dict) else str(data)
+            message = " ".join((message or "ошибка инструмента").split())
+            raise MCPToolError(tool, message, hint_for(message))
+        return data
 
 
 class YooKassaMCP:
@@ -155,13 +157,13 @@ class YooKassaMCP:
         return await self.call("create_invoice", args)
 
     async def get_payment(self, payment_id: str) -> dict:
-        return await self.call("get_payment", {"payment_id": payment_id})
+        return await self.call("get_payment", {"id": payment_id})
 
     async def get_invoice(self, invoice_id: str) -> dict:
-        return await self.call("get_invoice", {"invoice_id": invoice_id})
+        return await self.call("get_invoice", {"id": invoice_id})
 
-    async def get_payments_list(self, **filters: Any) -> dict:
-        return await self.call("get_payments_list", filters)
+    async def get_payments(self, **filters: Any) -> dict:
+        return await self.call("get_payments", filters)
 
     async def get_receipts(self, *, payment_id: Optional[str] = None, refund_id: Optional[str] = None) -> dict:
         args = {"payment_id": payment_id} if payment_id else {"refund_id": refund_id}

@@ -36,7 +36,6 @@ class Settings(BaseSettings):
     receipt_vat_code: int = Field(default=1, ge=1, le=12)
     receipt_payment_subject: str = "service"
     receipt_payment_mode: str = "full_prepayment"
-    payment_return_url: str = "https://dev.siyanieschool59.ru/parent"
 
     # Ограничения, которые задает владелец. Агент не может их превысить.
     owner_discount_cap_percent: int = Field(default=10, ge=0, le=50)

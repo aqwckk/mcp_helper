@@ -1,11 +1,18 @@
 """Аргументы инструментов MCP ЮKassa и разбор их ответов.
 
-Формат повторяет API ЮKassa v3, на котором построен MCP-сервер. Схемы сверяются
-с tools/list при подключении (см. scripts/mcp_tools.py), поэтому все, что
-зависит от формата, собрано здесь.
+Форматы сверены с tools/list и живыми ответами сервера для хакатона (5 декабря 2026):
+- create_payment принимает amount, description, receipt, save_payment_method,
+  payment_method_id. Полей confirmation, capture и metadata нет: сервер сам
+  создает платеж с редиректом и возвращает confirmation_url;
+- create_invoice принимает amount, cart, expires_at, description, receipt
+  и возвращает url страницы счета;
+- get_payment и get_invoice принимают id.
+Метаданных нет, поэтому связь с черновиком держим в своей базе по id операции,
+а номер черновика пишем в описание: по нему ночная сверка находит операции агента.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Any, Optional
@@ -13,63 +20,50 @@ from typing import Any, Optional
 from app.payments.receipt import money_str
 
 MAX_DESCRIPTION = 128
+DRAFT_TAG = re.compile(r"#([0-9a-f]{12})\s*$")
 
 
 def payment_description(draft: dict, line: dict) -> str:
-    """Описание видно родителю на странице оплаты. Номер черновика нужен для сверки."""
-    text = f"{draft['title']} #{draft['id']}"
-    return text[:MAX_DESCRIPTION]
+    """Описание видно родителю на странице оплаты. Номер черновика в конце нужен для сверки."""
+    tag = f" #{draft['id']}"
+    return draft["title"][: MAX_DESCRIPTION - len(tag)] + tag
 
 
-def _metadata(draft_id: str, line_ref: str) -> dict:
-    return {"agent_draft_id": draft_id, "agent_line_ref": line_ref}
+def draft_id_from_description(description: Optional[str]) -> Optional[str]:
+    match = DRAFT_TAG.search(description or "")
+    return match.group(1) if match else None
 
 
-def payment_args(
-    amount: Decimal, description: str, receipt: dict, return_url: str, draft_id: str, line_ref: str
-) -> dict:
+def _money(amount: Decimal) -> dict:
+    return {"value": money_str(amount), "currency": "RUB"}
+
+
+def payment_args(amount: Decimal, description: str, receipt: dict) -> dict:
     return {
-        "amount": {"value": money_str(amount), "currency": "RUB"},
-        "capture": True,
-        "confirmation": {"type": "redirect", "return_url": return_url},
+        "amount": _money(amount),
         "description": description,
-        "metadata": _metadata(draft_id, line_ref),
         "receipt": receipt,
         "save_payment_method": "none",
     }
 
 
-def invoice_args(
-    amount: Decimal,
-    description: str,
-    receipt: dict,
-    expires_at: datetime,
-    draft_id: str,
-    line_ref: str,
-) -> dict:
-    value = {"value": money_str(amount), "currency": "RUB"}
+def invoice_args(amount: Decimal, description: str, receipt: dict, expires_at: datetime) -> dict:
     return {
-        "payment_data": {
-            "amount": value,
-            "capture": True,
-            "description": description,
-            "receipt": receipt,
-            "metadata": _metadata(draft_id, line_ref),
-        },
-        "cart": [{"description": receipt["items"][0]["description"], "price": value, "quantity": 1}],
-        "delivery_method_data": {"type": "self"},
+        "amount": _money(amount),
+        "cart": [{"description": receipt["items"][0]["description"], "price": _money(amount), "quantity": 1}],
         "expires_at": expires_at.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         "description": description,
-        "metadata": _metadata(draft_id, line_ref),
+        "receipt": receipt,
     }
 
 
 def confirmation_url(result: dict) -> Optional[str]:
+    """Ссылка для родителя: confirmation_url у платежа, url у счета."""
+    url = result.get("confirmation_url") or result.get("url")
+    if url:
+        return url
     confirmation = result.get("confirmation") or {}
-    if confirmation.get("confirmation_url"):
-        return confirmation["confirmation_url"]
-    delivery = result.get("delivery_method") or {}
-    return delivery.get("url")
+    return confirmation.get("confirmation_url")
 
 
 def amount_of(obj: dict) -> Optional[str]:
@@ -78,19 +72,23 @@ def amount_of(obj: dict) -> Optional[str]:
 
 
 def invoice_status(invoice: dict) -> str:
-    """Счет считается оплаченным, только если оплачен связанный платеж."""
+    """Счет считается оплаченным, только если ЮKassa вернула статус succeeded."""
     details = invoice.get("payment_details") or {}
     if details.get("status") == "succeeded":
         return "succeeded"
     status = invoice.get("status", "unknown")
-    return "canceled" if status in ("canceled", "expired") else "pending" if status == "pending" else status
+    return "canceled" if status in ("canceled", "expired") else status
 
 
 def invoice_payment_id(invoice: dict) -> Optional[str]:
-    return (invoice.get("payment_details") or {}).get("id")
+    """Платеж по счету, если сервер его отдает. Нужен только для поиска чека."""
+    details = invoice.get("payment_details") or {}
+    return details.get("id") or invoice.get("payment_id")
 
 
 def invoice_amount(invoice: dict) -> Optional[str]:
+    if amount_of(invoice):
+        return amount_of(invoice)
     cart = invoice.get("cart") or []
     if not cart:
         return None

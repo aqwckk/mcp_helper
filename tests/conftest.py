@@ -77,18 +77,20 @@ class FakeTransport:
             if self.fail_create_with:
                 raise self.fail_create_with
             pid = f"p{len(self.payments) + 1}"
-            amount = arguments.get("amount") or arguments["payment_data"]["amount"]
-            obj = {"id": pid, "status": "pending", "amount": amount,
-                   "confirmation": {"confirmation_url": f"https://pay.test/{pid}"}}
+            # Формы ответов повторяют живой MCP-сервер хакатона
+            obj = {"id": pid, "status": "pending", "amount": arguments["amount"],
+                   "description": arguments.get("description"),
+                   "confirmation_url": f"https://pay.test/{pid}"}
             if tool == "create_invoice":
-                obj = {"id": pid, "status": "pending", "cart": arguments["cart"],
-                       "delivery_method": {"type": "self", "url": f"https://pay.test/{pid}"}}
+                obj = {"id": pid, "status": "pending", "amount": arguments["amount"],
+                       "description": arguments.get("description"), "url": f"https://pay.test/{pid}",
+                       "expires_at": arguments["expires_at"]}
             self.payments[pid] = obj
             return obj
         if tool == "get_payment":
-            return self.payments[arguments["payment_id"]]
+            return self.payments[arguments["id"]]
         if tool == "get_invoice":
-            return self.payments[arguments["invoice_id"]]
+            return self.payments[arguments["id"]]
         if tool == "get_receipts":
             return {"items": [{"id": "r1", "type": "payment", "status": "succeeded"}]}
         raise AssertionError(f"unexpected tool {tool}")
@@ -118,7 +120,6 @@ def policy(store, crm, transport) -> Policy:
         profile=FiscalProfile(tax_system_code=2, vat_code=1),
         limits=Limits(discount_cap_percent=10, max_single_amount=Decimal("30000"),
                       max_daily_amount=Decimal("300000")),
-        return_url="https://example.test/return",
         school_timezone="Asia/Yekaterinburg",
     )
 

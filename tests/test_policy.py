@@ -62,7 +62,8 @@ def test_approve_creates_payment_with_receipt_and_notifies(policy, transport, cr
     assert tool == "create_payment"
     assert args["amount"] == {"value": "4800.00", "currency": "RUB"}
     assert args["receipt"]["customer"] == {"phone": "79010000002"}
-    assert args["metadata"]["agent_draft_id"] == draft["id"]
+    assert set(args) == {"amount", "description", "receipt", "save_payment_method"}
+    assert args["description"].endswith(f"#{draft['id']}")
     assert crm.notifications[0]["url"].startswith("https://pay.test/")
 
 

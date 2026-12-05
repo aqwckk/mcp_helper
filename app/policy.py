@@ -50,7 +50,6 @@ class Policy:
         mcp: Optional[YooKassaMCP],
         profile: FiscalProfile,
         limits: Limits,
-        return_url: str,
         school_timezone: str,
         enabled: bool = True,
     ) -> None:
@@ -59,7 +58,6 @@ class Policy:
         self.mcp = mcp
         self.profile = profile
         self.limits = limits
-        self.return_url = return_url
         self.tz = ZoneInfo(school_timezone)
         self.enabled = enabled
 
@@ -239,12 +237,12 @@ class Policy:
             due = date.fromisoformat(draft["payload"]["due_date"])
             expires_at = datetime.combine(due, time(23, 59), tzinfo=self.tz).astimezone(timezone.utc)
             result = await self.mcp.create_invoice(
-                ops.invoice_args(amount, description, receipt, expires_at, draft["id"], line["line_ref"])
+                ops.invoice_args(amount, description, receipt, expires_at)
             )
             kind = "invoice"
         else:
             result = await self.mcp.create_payment(
-                ops.payment_args(amount, description, receipt, self.return_url, draft["id"], line["line_ref"])
+                ops.payment_args(amount, description, receipt)
             )
             kind = "payment"
 
