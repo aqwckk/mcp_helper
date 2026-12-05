@@ -31,3 +31,18 @@ def render(text: str, names: Mapping[str, str]) -> str:
         return name if name else match.group(0)
 
     return REF_PATTERN.sub(replace, text or "")
+
+
+def pseudonymize(text: str, names: Mapping[str, str]) -> str:
+    """Обратная замена: полные имена учеников на ссылки C-17.
+
+    Нужна для истории чата и вопросов владельца: в них уже стоят имена,
+    а модель должна видеть только ссылки. Длинные имена заменяются первыми,
+    чтобы «Анна Мария» не разбилась на «Анна».
+    """
+    if not text:
+        return text or ""
+    for student_id, name in sorted(names.items(), key=lambda item: len(item[1] or ""), reverse=True):
+        if name and len(name) >= 3:
+            text = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", to_ref(student_id), text)
+    return text

@@ -69,8 +69,11 @@ class Agent:
     async def run(self, request: str, history: Optional[list[dict]] = None, actor: str = "owner") -> AgentResult:
         today = self.toolbox.crm.today()
         system = prompts.system_prompt(self.school, today, self.toolbox.policy.limits.discount_cap_percent)
-        messages: list[dict] = [{"role": "system", "content": system}, *(history or []),
-                                {"role": "user", "content": request}]
+        # В истории и в вопросе владельца могут быть имена: модели отдаем только ссылки
+        names = {s.id: s.name for s in await self.toolbox.crm.list_students()}
+        safe_history = [{"role": m["role"], "content": refs.pseudonymize(m["content"], names)} for m in history or []]
+        messages: list[dict] = [{"role": "system", "content": system}, *safe_history,
+                                {"role": "user", "content": refs.pseudonymize(request, names)}]
         result = AgentResult(text="", rendered="")
         failed: set[tuple[str, str]] = set()
         self.toolbox.proposals_made = 0

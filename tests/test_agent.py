@@ -142,3 +142,11 @@ def test_proposal_tools_hidden_when_limit_reached(toolbox, store):
     agent.toolbox.proposals_made = toolbox_limit
     names = {spec["function"]["name"] for spec in agent._available_tools()}
     assert "propose_renewal" not in names and "list_at_risk" in names
+
+
+def test_pseudonymize_replaces_full_names_with_refs():
+    from app.agent import refs
+    names = {"17": "Гусева Виктория", "18": "Гусева Виктория Анна", "5": "Ли"}
+    text = "Гусева Виктория Анна и Гусева Виктория, а также Лиза"
+    assert refs.pseudonymize(text, names) == "C-18 и C-17, а также Лиза"
+    assert refs.render(refs.pseudonymize(text, names), names) == text
