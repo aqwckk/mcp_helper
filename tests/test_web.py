@@ -58,3 +58,14 @@ def test_connect_runs_checks_and_enables(policy, store, crm, monkeypatch):
     assert result["ok"] is True
     assert [c["name"] for c in result["checks"]] == ["Данные CRM", "ЮKassa", "Чеки 54-ФЗ", "Правила"]
     assert policy.enabled is True and store.get_state("connected") is True
+
+
+def test_state_lists_at_risk_with_action(policy, store, crm):
+    client = make_client(policy, store, crm)
+    asyncio.run(policy.propose_renewal(student_id="2", price_item_id="8", discount_percent=0,
+                                       reason="r", message="Здравствуйте!"))
+    data = client.get("/api/state", headers={"X-Agent-UI-Key": KEY}).json()
+    risk = {r["student_id"]: r for r in data["at_risk"]}
+    assert risk["2"]["action"] == "proposed" and risk["2"]["signals"]
+    assert risk["3"]["action"] == "none"
+    assert data["operations"] == []

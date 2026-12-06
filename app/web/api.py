@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from app.payments.mcp_client import MCPToolError
 from app.policy import PolicyError
+from app.agent.tools import SIGNAL_TEXT
 from app.risk.signals import rank
 
 
@@ -93,12 +94,14 @@ def _draft_view(draft: dict, students: dict, operations: list[dict]) -> dict:
     }
 
 
-def _operation_view(operation: dict, students: dict) -> dict:
+def _operation_view(operation: dict, students: dict, drafts_by_id: Optional[dict] = None) -> dict:
     student = students.get(operation["subject_ref"])
+    draft = (drafts_by_id or {}).get(operation["draft_id"])
     return {
         "id": operation["id"],
         "kind": operation["kind"],
         "draft_id": operation["draft_id"],
+        "title": draft["title"] if draft else None,
         "student": student.name if student else operation["subject_ref"],
         "amount": operation["amount"],
         "status": operation["status"],
@@ -111,12 +114,40 @@ def _operation_view(operation: dict, students: dict) -> dict:
     }
 
 
+def _risk_view(assessment, student, drafts: list[dict], operations: list[dict]) -> dict:
+    """Ученик в зоне риска и что по нему уже сделано."""
+    own_ops = [o for o in operations if o["subject_ref"] == student.id]
+    own_drafts = [d for d in drafts if d["kind"] == "renewal" and d["subject_ref"] == student.id]
+    has_contact = bool(student.contact and (student.contact.phone or student.contact.email))
+    if any(o["status"] == "succeeded" for o in own_ops):
+        action = "paid"
+    elif any(o["status"] in ("pending", "waiting_for_capture") for o in own_ops):
+        action = "sent"
+    elif any(d["status"] == "proposed" for d in own_drafts):
+        action = "proposed"
+    elif not has_contact:
+        action = "no_contact"
+    else:
+        action = "none"
+    return {
+        "student_id": student.id,
+        "student": student.name,
+        "group": student.group_name,
+        "level": assessment.level,
+        "score": assessment.score,
+        "signals": [SIGNAL_TEXT.get(s.code, lambda f, c=s.code: c)(s.facts) for s in assessment.signals],
+        "action": action,
+    }
+
+
 @router.get("/state")
 async def state(request: Request) -> dict:
     rt = _rt(request)
     students = await _names(rt)
     at_risk = rank(list(students.values()), rt.crm.today())
-    drafts = rt.store.list_drafts(limit=60)
+    all_drafts = rt.store.list_drafts(limit=500)
+    drafts = all_drafts[:60]
+    drafts_by_id = {d["id"]: d for d in all_drafts}
     operations = rt.store.list_operations()
     paid = [o for o in operations if o["status"] == "succeeded"]
     return {
@@ -143,7 +174,8 @@ async def state(request: Request) -> dict:
         "last_scan": rt.store.get_state("last_scan"),
         "last_reconcile": rt.store.get_state("last_reconcile"),
         "drafts": [_draft_view(d, students, operations) for d in drafts],
-        "operations": [_operation_view(o, students) for o in reversed(operations)][:60],
+        "operations": [_operation_view(o, students, drafts_by_id) for o in reversed(operations)][:60],
+        "at_risk": [_risk_view(a, students[a.student_id], all_drafts, operations) for a in at_risk if a.student_id in students],
     }
 
 
