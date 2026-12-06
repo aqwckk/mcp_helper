@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import inspect
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -20,7 +21,7 @@ from app.crm.base import CRMAdapter, CRMError, Student
 from app.payments.mcp_client import MCPToolError, YooKassaMCP
 from app.payments.receipt import ReceiptError
 from app.policy import Policy, PolicyError
-from app.risk.signals import RiskAssessment, assess, rank
+from app.risk.signals import RiskAssessment, assess, rank, renewal_blockers
 from app.store import Store
 
 MAX_PROPOSALS_PER_RUN = 15
@@ -66,6 +67,12 @@ BLOCKER_TEXT = {
     "next_subscription_prepaid": "следующий абонемент уже оплачен",
     "recently_renewed": "абонемент куплен меньше двух недель назад, продление предлагать рано",
 }
+
+
+def _stem(word: str) -> str:
+    """Основа слова без падежного окончания: «осиповой» -> «осипов»."""
+    word = word.replace("ё", "е")
+    return word[: max(3, len(word) - 2)] if len(word) > 4 else word
 
 
 def _risk(assessment: RiskAssessment) -> dict:
@@ -167,6 +174,7 @@ class Toolbox:
     def __post_init__(self) -> None:
         self._handlers: dict[str, Callable[[dict], Awaitable[Any]]] = {
             "list_at_risk": self.list_at_risk,
+            "find_student": self.find_student,
             "get_student": self.get_student,
             "get_price_list": self.get_price_list,
             "list_groups": self.list_groups,
@@ -223,10 +231,35 @@ class Toolbox:
                     "risk": _risk(assessment),
                     "parent_contact_available": facts["parent_contact_available"],
                     "active_draft_id": active.get(student.id, {}).get("id"),
+                    "renewal_not_needed": [BLOCKER_TEXT.get(b, b) for b in renewal_blockers(student, today)],
                 }
             )
         return {"today": today.isoformat(), "total_students": len(students), "at_risk_total": len(ranked),
                 "items": items}
+
+    async def find_student(self, args: dict) -> dict:
+        query = _str(args, "query", max_len=100)
+        words = [_stem(w) for w in re.findall(r"[a-zа-яё]+", query.lower()) if len(w) >= 3]
+        if not words:
+            raise ToolError("Нужна фамилия или имя ученика.", "Передай слова владельца как есть, например «осиповой».")
+        today = self.crm.today()
+        found = []
+        for student in await self.crm.list_students():
+            name_words = [w.replace("ё", "е") for w in student.name.lower().split()]
+            hits = sum(1 for q in words if any(n.startswith(q) for n in name_words))
+            if hits:
+                found.append((hits, student))
+        if not found:
+            return {"matches": [], "note": "Никого не нашел. Уточни у владельца фамилию."}
+        best = max(h for h, _ in found)
+        matches = [s for h, s in found if h == best][:5]
+        return {
+            "matches": [
+                {"student_ref": to_ref(s.id), "group": s.group_name, "risk_level": assess(s, today).level}
+                for s in matches
+            ],
+            "note": "Если учеников несколько, уточни у владельца группу." if len(matches) > 1 else "",
+        }
 
     async def get_student(self, args: dict) -> dict:
         student = await self.crm.get_student(_student_id(args))
@@ -353,7 +386,7 @@ class Toolbox:
         student = await self.crm.get_student(student_id)
         if student is None:
             raise ToolError("Ученик не найден.", "Бери ссылку из list_at_risk.")
-        blockers = assess(student, self.crm.today()).blockers
+        blockers = renewal_blockers(student, self.crm.today())
         if blockers:
             raise ToolError(
                 "Продление этому ученику сейчас не предлагается: " + "; ".join(BLOCKER_TEXT.get(b, b) for b in blockers) + ".",
@@ -421,6 +454,8 @@ REF = {"type": "string", "description": "Ссылка на ученика вид
 TOOL_SPECS: list[dict] = [
     _fn("list_at_risk", "Ученики с риском ухода, отсортированы по баллу. Сигналы и баллы считает код.",
         {"limit": {"type": "integer", "description": "Сколько вернуть, 1..30. По умолчанию 10."}}),
+    _fn("find_student", "Найти ученика по фамилии или имени в любом падеже, как написал владелец. Возвращает student_ref.",
+        {"query": {"type": "string", "description": "Слова владельца, например «осиповой» или «Ева Осипова»."}}, ("query",)),
     _fn("get_student", "Факты об ученике: абонемент, посещения, долг, риск, черновики агента.",
         {"student_ref": REF}, ("student_ref",)),
     _fn("get_price_list", "Прайс школы и лимит скидки владельца.", {}),

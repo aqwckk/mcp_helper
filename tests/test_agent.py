@@ -150,3 +150,15 @@ def test_pseudonymize_replaces_full_names_with_refs():
     text = "Гусева Виктория Анна и Гусева Виктория, а также Лиза"
     assert refs.pseudonymize(text, names) == "C-18 и C-17, а также Лиза"
     assert refs.render(refs.pseudonymize(text, names), names) == text
+
+
+def test_find_student_by_surname_in_any_case(policy, store, crm):
+    import asyncio
+    from app.agent.tools import Toolbox
+    box = Toolbox(crm=crm, policy=policy, store=store, mcp=policy.mcp)
+    students = asyncio.run(crm.list_students())
+    target = students[1]
+    surname = target.name.split()[0]
+    query = surname[:-1] + "ой" if surname.endswith("а") else surname + "у"
+    result = asyncio.run(box.call("find_student", {"query": query}))
+    assert result["matches"] and result["matches"][0]["student_ref"] == f"C-{target.id}"

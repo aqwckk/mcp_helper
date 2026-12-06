@@ -40,16 +40,25 @@ def _visits_between(visits: tuple[date, ...], start: date, end: date) -> int:
     return sum(1 for v in visits if start <= v <= end)
 
 
+def renewal_blockers(student: Student, today: date) -> list[str]:
+    """Почему продление сейчас не предлагается. Риск при этом может оставаться: купил и не ходит."""
+    blockers: list[str] = []
+    if student.is_frozen:
+        blockers.append("subscription_frozen")
+    if student.has_prepaid_next:
+        blockers.append("next_subscription_prepaid")
+    sub = student.subscription
+    if sub and sub.status == "active" and sub.valid_from and 0 <= (today - sub.valid_from).days < RECENT_PURCHASE_DAYS:
+        blockers.append("recently_renewed")
+    return blockers
+
+
 def assess(student: Student, today: date) -> RiskAssessment:
     blockers: list[str] = []
     if student.is_frozen:
         blockers.append("subscription_frozen")
     if student.has_prepaid_next:
         blockers.append("next_subscription_prepaid")
-    # Абонемент куплен в последние две недели: продление предлагать рано
-    fresh = student.subscription
-    if fresh and fresh.status == "active" and fresh.valid_from and 0 <= (today - fresh.valid_from).days < RECENT_PURCHASE_DAYS:
-        blockers.append("recently_renewed")
     if blockers:
         return RiskAssessment(student.id, 0, "none", (), tuple(blockers))
 

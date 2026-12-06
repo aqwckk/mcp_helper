@@ -40,7 +40,7 @@ def test_rank_orders_by_score(crm):
     assert ranked[0].score == 70
 
 
-def test_recently_bought_subscription_blocks_risk():
+def test_recently_bought_subscription_blocks_renewal_not_risk():
     from datetime import date, timedelta
     from decimal import Decimal
     from app.crm.base import Contact, Student, SubscriptionInfo
@@ -51,5 +51,7 @@ def test_recently_bought_subscription_blocks_risk():
     student = Student(id="23", name="Ева", group_id=1, group_name="ВГ", contact=Contact("Папа", None, "+79010000020"),
                       joined_on=today - timedelta(days=200), subscription=sub, has_prepaid_next=False,
                       visits=(today - timedelta(days=31),), debt=Decimal("0"), is_frozen=False)
-    result = assess(student, today)
-    assert result.level == "none" and result.blockers == ("recently_renewed",)
+    from app.risk.signals import renewal_blockers
+    assert renewal_blockers(student, today) == ["recently_renewed"]
+    # Купил и не ходит: риск остается, продление не нужно
+    assert assess(student, today).level != "none"

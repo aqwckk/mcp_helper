@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field
 from app.payments.mcp_client import MCPToolError
 from app.policy import PolicyError
 from app.agent.tools import SIGNAL_TEXT
-from app.risk.signals import rank
+from app.risk.signals import rank, renewal_blockers
 
 
 
@@ -114,7 +114,7 @@ def _operation_view(operation: dict, students: dict, drafts_by_id: Optional[dict
     }
 
 
-def _risk_view(assessment, student, drafts: list[dict], operations: list[dict]) -> dict:
+def _risk_view(assessment, student, drafts: list[dict], operations: list[dict], today) -> dict:
     """Ученик в зоне риска и что по нему уже сделано."""
     own_ops = [o for o in operations if o["subject_ref"] == student.id]
     own_drafts = [d for d in drafts if d["kind"] == "renewal" and d["subject_ref"] == student.id]
@@ -125,6 +125,8 @@ def _risk_view(assessment, student, drafts: list[dict], operations: list[dict]) 
         action = "sent"
     elif any(d["status"] == "proposed" for d in own_drafts):
         action = "proposed"
+    elif "recently_renewed" in renewal_blockers(student, today):
+        action = "recent"
     elif not has_contact:
         action = "no_contact"
     else:
@@ -175,7 +177,7 @@ async def state(request: Request) -> dict:
         "last_reconcile": rt.store.get_state("last_reconcile"),
         "drafts": [_draft_view(d, students, operations) for d in drafts],
         "operations": [_operation_view(o, students, drafts_by_id) for o in reversed(operations)][:60],
-        "at_risk": [_risk_view(a, students[a.student_id], all_drafts, operations) for a in at_risk if a.student_id in students],
+        "at_risk": [_risk_view(a, students[a.student_id], all_drafts, operations, rt.crm.today()) for a in at_risk if a.student_id in students],
     }
 
 
