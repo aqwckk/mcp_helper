@@ -1,0 +1,200 @@
+{
+ "price_list": [
+  {
+   "id": "8",
+   "name": "Абонемент 8 занятий",
+   "price": 4800,
+   "sessions": 8,
+   "valid_days": 30
+  },
+  {
+   "id": "4",
+   "name": "Абонемент 4 занятия",
+   "price": 2800,
+   "sessions": 4,
+   "valid_days": 30
+  }
+ ],
+ "groups": [
+  {
+   "id": "g1",
+   "name": "Мини 5-7 лет"
+  },
+  {
+   "id": "g2",
+   "name": "Старшая"
+  }
+ ],
+ "students": [
+  {
+   "id": "1",
+   "name": "Аня Healthy",
+   "group_id": "g1",
+   "joined_days_ago": 200,
+   "contact": {
+    "parent_name": "Мама Ани",
+    "email": "anya@example.test"
+   },
+   "subscription": {
+    "type_id": "8",
+    "name": "Абонемент 8 занятий",
+    "sessions_total": 8,
+    "sessions_remaining": 5,
+    "valid_from_days_ago": 10,
+    "valid_until_days_ago": -20
+   },
+   "visits_days_ago": [
+    1,
+    4,
+    8,
+    11,
+    15,
+    18,
+    22,
+    25,
+    29,
+    32,
+    36,
+    39,
+    43,
+    46,
+    50,
+    53,
+    57,
+    60,
+    64,
+    67
+   ]
+  },
+  {
+   "id": "2",
+   "name": "Боря Fading",
+   "group_id": "g1",
+   "joined_days_ago": 200,
+   "contact": {
+    "parent_name": "Папа Бори",
+    "phone": "+7 (901) 000-00-02"
+   },
+   "subscription": {
+    "type_id": "8",
+    "name": "Абонемент 8 занятий",
+    "sessions_total": 8,
+    "sessions_remaining": 6,
+    "valid_from_days_ago": 25,
+    "valid_until_days_ago": -5
+   },
+   "visits_days_ago": [
+    20,
+    23,
+    26,
+    30,
+    33,
+    37,
+    40,
+    44,
+    47,
+    51,
+    54,
+    58,
+    61,
+    65,
+    68
+   ]
+  },
+  {
+   "id": "3",
+   "name": "Вера Expired",
+   "group_id": "g2",
+   "joined_days_ago": 300,
+   "contact": {
+    "parent_name": "Мама Веры",
+    "email": "vera@example.test"
+   },
+   "subscription": {
+    "type_id": "8",
+    "name": "Абонемент 8 занятий",
+    "sessions_total": 8,
+    "sessions_remaining": 0,
+    "valid_from_days_ago": 45,
+    "valid_until_days_ago": 12,
+    "status": "expired"
+   },
+   "visits_days_ago": [
+    14,
+    17,
+    21,
+    24,
+    28,
+    31,
+    35,
+    38,
+    42,
+    45,
+    49,
+    52,
+    56,
+    59,
+    63,
+    66,
+    70,
+    73
+   ]
+  },
+  {
+   "id": "4",
+   "name": "Гоша Frozen",
+   "group_id": "g2",
+   "joined_days_ago": 300,
+   "contact": {
+    "parent_name": "Мама Гоши",
+    "email": "gosha@example.test"
+   },
+   "is_frozen": true,
+   "visits_days_ago": [
+    26,
+    29,
+    33,
+    36,
+    40,
+    43,
+    47,
+    50,
+    54,
+    57,
+    61,
+    64
+   ]
+  },
+  {
+   "id": "5",
+   "name": "Даша NoContact",
+   "group_id": "g1",
+   "joined_days_ago": 100,
+   "contact": {
+    "parent_name": "Без контактов"
+   },
+   "visits_days_ago": [
+    1,
+    4,
+    8,
+    11,
+    15,
+    18,
+    22,
+    25,
+    29,
+    32,
+    36,
+    39,
+    43,
+    46,
+    50,
+    53,
+    57,
+    60,
+    64,
+    67
+   ]
+  }
+ ]
+}
