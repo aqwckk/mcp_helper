@@ -36,7 +36,7 @@ class Jobs:
         self.agent_lock = asyncio.Lock()  # один запуск модели за раз: обход, чат
         self._tasks: list[asyncio.Task] = []
 
-    # --------------------------------------------------------- проверки оплат
+    # проверки оплат
     async def watch_payments_once(self, now: Optional[datetime] = None) -> dict:
         now = now or datetime.now(timezone.utc)
         summary = {"checked": 0, "applied": 0, "reminders": 0, "alternatives": 0, "errors": 0}
@@ -66,7 +66,7 @@ class Jobs:
             self.rt.store.audit("system", "watch_summary", summary)
         return summary
 
-    # -------------------------------------------------------------- сверка
+    # сверка
     async def reconcile(self, days: int = 3) -> dict:
         """Сверить платежи ЮKassa за период с операциями агента."""
         if self.rt.mcp is None:
@@ -109,7 +109,7 @@ class Jobs:
         self.rt.store.audit("system", "reconcile", report)
         return report
 
-    # --------------------------------------------------------- расписание
+    # расписание
     def _school_now(self) -> datetime:
         return datetime.now(self.rt.policy.tz)
 

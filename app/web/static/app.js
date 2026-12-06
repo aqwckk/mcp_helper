@@ -79,7 +79,7 @@ async function api(path, options = {}) {
   return data;
 }
 
-// ---------------------------------------------------------------- отрисовка
+// отрисовка
 function renderMetrics(d) {
   const m = d.metrics;
   const items = [
@@ -238,7 +238,7 @@ async function refresh() {
   }
 }
 
-// ------------------------------------------------------------------ чат
+// чат
 function addMessage(role, html, extra = "") {
   const el = document.createElement("div");
   el.className = `msg ${role} ${extra}`;
@@ -273,7 +273,7 @@ async function sendChat(text) {
   }
 }
 
-// --------------------------------------------------------------- события
+// события
 document.addEventListener("click", async (event) => {
   const t = event.target.closest("button, .chip");
   if (!t) return;

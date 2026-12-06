@@ -114,7 +114,7 @@ def _student_facts(student: Student, today: date) -> dict:
     }
 
 
-# ---------------------------------------------------------------- аргументы
+# аргументы
 def _str(args: dict, key: str, *, required: bool = True, max_len: int = 1000) -> Optional[str]:
     value = args.get(key)
     if value is None or (isinstance(value, str) and not value.strip()):
@@ -161,7 +161,7 @@ def _parent_message(args: dict, student: Student) -> str:
     return tidy(text.replace("{имя}", student.call_name))
 
 
-# ------------------------------------------------------------------ набор
+# набор
 @dataclass
 class Toolbox:
     crm: CRMAdapter
@@ -212,7 +212,7 @@ class Toolbox:
         except CRMError as exc:
             return {"error": f"CRM недоступна: {exc}", "hint": "Не повторяй сейчас, сообщи владельцу."}
 
-    # ------------------------------------------------------------- чтение
+    # чтение
     async def list_at_risk(self, args: dict) -> dict:
         limit = _int(args, "limit", 10, lo=1, hi=30)
         today = self.crm.today()
@@ -372,7 +372,7 @@ class Toolbox:
             },
         }
 
-    # ------------------------------------------------------- предложения
+    # предложения
     def _count_proposal(self) -> None:
         if self.proposals_made >= MAX_PROPOSALS_PER_RUN:
             raise ToolError(

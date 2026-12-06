@@ -61,7 +61,7 @@ class Policy:
         self.tz = ZoneInfo(school_timezone)
         self.enabled = enabled
 
-    # ------------------------------------------------------------ черновики
+    # черновики
     async def propose_renewal(
         self,
         *,
@@ -181,7 +181,7 @@ class Policy:
         self.store.audit("agent", "draft_created", {"draft_id": draft["id"], "kind": kind, "total": str(total)})
         return draft
 
-    # ----------------------------------------------------- решение владельца
+    # решение владельца
     def reject(self, draft_id: str, actor: str = "owner") -> bool:
         ok = self.store.transition(draft_id, "proposed", "rejected")
         if ok:
@@ -267,7 +267,7 @@ class Policy:
             {"draft_id": draft["id"], "operation_id": operation_id, "kind": kind, "notified": delivered},
         )
 
-    # ------------------------------------------------------ проверка оплаты
+    # проверка оплаты
     async def check_operation(self, operation: dict) -> dict:
         """Сверить операцию с ЮKassa и, если она оплачена, учесть в CRM. Деньги не двигает."""
         if self.mcp is None:
@@ -316,7 +316,7 @@ class Policy:
         )
         return {"operation_id": operation["id"], "status": status, "applied": True, "receipt": receipt_status}
 
-    # ------------------------------------------------- правка владельцем
+    # правка владельцем
     async def update_renewal(self, draft_id: str, *, discount_percent: int, message: str, actor: str = "owner") -> dict:
         """Владелец меняет скидку или текст до подтверждения. Сумму по-прежнему считает код."""
         draft = self.store.get_draft(draft_id)
@@ -340,7 +340,7 @@ class Policy:
                                                  "total": str(amount)})
         return self.store.get_draft(draft_id)
 
-    # ------------------------------------------------ после выставления
+    # после выставления
     async def send_reminder(self, operation: dict) -> bool:
         """Одно напоминание родителю о неоплаченной ссылке. Текст фиксированный, ссылка та же."""
         if operation.get("reminded_at") or not operation.get("confirmation_url"):
@@ -397,7 +397,7 @@ class Policy:
         self.store.audit("system", "alternative_proposed", {"operation_id": operation["id"], "draft_id": new["id"]})
         return new
 
-    # ------------------------------------------------------------ проверки
+    # проверки
     async def _student(self, student_id: str) -> Student:
         student = await self.crm.get_student(student_id)
         if student is None:

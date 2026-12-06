@@ -107,7 +107,7 @@ class Store:
                 if column not in columns:
                     conn.execute(f"ALTER TABLE operations ADD COLUMN {column} TEXT")
 
-    # -------------------------------------------------------------- состояние
+    # состояние
     def get_state(self, key: str, default: Any = None) -> Any:
         with self.connect() as conn:
             row = conn.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
@@ -138,7 +138,7 @@ class Store:
         finally:
             conn.close()
 
-    # ----------------------------------------------------------------- журнал
+    # журнал
     def audit(self, actor: str, event: str, data: Optional[dict] = None) -> None:
         with self.connect() as conn:
             conn.execute(
@@ -151,7 +151,7 @@ class Store:
             rows = conn.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
-    # -------------------------------------------------------------- черновики
+    # черновики
     def create_draft(
         self,
         *,
@@ -216,7 +216,7 @@ class Store:
             cur = conn.execute(f"UPDATE drafts SET {sets} WHERE id = ? AND status = ?", params)
         return cur.rowcount == 1
 
-    # --------------------------------------------------------------- операции
+    # операции
     def add_operation(
         self,
         *,
