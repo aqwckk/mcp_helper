@@ -12,6 +12,7 @@ from typing import Optional
 from app.crm.base import Student
 
 HIGH = 50
+RECENT_PURCHASE_DAYS = 14
 MEDIUM = 30
 
 
@@ -45,6 +46,10 @@ def assess(student: Student, today: date) -> RiskAssessment:
         blockers.append("subscription_frozen")
     if student.has_prepaid_next:
         blockers.append("next_subscription_prepaid")
+    # Абонемент куплен в последние две недели: продление предлагать рано
+    fresh = student.subscription
+    if fresh and fresh.status == "active" and fresh.valid_from and 0 <= (today - fresh.valid_from).days < RECENT_PURCHASE_DAYS:
+        blockers.append("recently_renewed")
     if blockers:
         return RiskAssessment(student.id, 0, "none", (), tuple(blockers))
 

@@ -64,6 +64,7 @@ SIGNAL_TEXT: dict[str, Callable[[dict], str]] = {
 BLOCKER_TEXT = {
     "subscription_frozen": "абонемент заморожен, ученик не уходит",
     "next_subscription_prepaid": "следующий абонемент уже оплачен",
+    "recently_renewed": "абонемент куплен меньше двух недель назад, продление предлагать рано",
 }
 
 
@@ -352,6 +353,12 @@ class Toolbox:
         student = await self.crm.get_student(student_id)
         if student is None:
             raise ToolError("Ученик не найден.", "Бери ссылку из list_at_risk.")
+        blockers = assess(student, self.crm.today()).blockers
+        if blockers:
+            raise ToolError(
+                "Продление этому ученику сейчас не предлагается: " + "; ".join(BLOCKER_TEXT.get(b, b) for b in blockers) + ".",
+                "Не предлагай продление этому ученику, переходи к следующему.",
+            )
         draft = await self.policy.propose_renewal(
             student_id=student_id,
             price_item_id=_str(args, "price_item_id", max_len=40),
